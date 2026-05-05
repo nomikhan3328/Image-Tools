@@ -1,31 +1,203 @@
 <!DOCTYPE html>
-<!--
-  This file is the entry for ALL routes, including /preview/* canvas iframes.
-  Fonts are loaded here as non-blocking <link> tags (not CSS @import, which is render-blocking).
--->
-<html lang="en" style="height: 100%">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1" />
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Full-featured browser document scanner with OCR, filters, and batch processing">
+  <title>DocScan Pro - Browser Document Scanner</title>
+  <link rel="stylesheet" href="style.css">
+  
+  <!-- External libraries -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  
+  <!-- Vercel Speed Insights -->
+  <script>
+    window.si = window.si || function () { (window.siq = window.siq || []).push(arguments); };
+  </script>
+  <script defer src="/_vercel/speed-insights/script.js"></script>
+</head>
+<body>
+  <!-- Upload Zone -->
+  <div id="uploadZone" class="upload-zone">
+    <div class="upload-content">
+      <div class="upload-icon">📄</div>
+      <h2>DocScan Pro</h2>
+      <p>Drop files here or click to upload</p>
+      <div class="upload-buttons">
+        <button id="btnUpload" class="btn btn-primary">
+          <span>📁</span> Choose Files
+        </button>
+        <button id="btnCamera" class="btn btn-secondary">
+          <span>📷</span> Camera
+        </button>
+      </div>
+      <p class="upload-hint">Supports JPG, PNG, WEBP, and PDF files</p>
+    </div>
+    <input type="file" id="fileInput" accept="image/jpeg,image/png,image/webp,application/pdf" multiple hidden>
+  </div>
 
-    <meta property="og:title" content="Mockup Canvas" />
-    <meta property="og:description" content="UI prototyping sandbox with infinite canvas" />
-    <meta property="og:type" content="website" />
-    <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Mockup Canvas" />
-    <meta name="twitter:description" content="UI prototyping sandbox with infinite canvas" />
+  <!-- Camera Container (hidden by default) -->
+  <div id="cameraContainer" class="camera-container" style="display:none;">
+    <video id="cameraVideo" autoplay playsinline></video>
+    <div class="camera-controls">
+      <button id="btnCapture" class="btn btn-primary">📸 Capture</button>
+      <button id="btnCameraClose" class="btn btn-secondary">✕ Close</button>
+    </div>
+  </div>
 
-    <title>Mockup Canvas</title>
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎨</text></svg>">
-    <!-- Non-blocking font bundle: renders with fallback fonts immediately, swaps in when loaded -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="stylesheet" media="print" onload="this.media='all'"
-          href="https://fonts.googleapis.com/css2?family=Architects+Daughter&family=DM+Sans:ital,opsz,wght@0,9..40,100..1000;1,9..40,100..1000&family=Fira+Code:wght@300..700&family=Geist+Mono:wght@100..900&family=Geist:wght@100..900&family=IBM+Plex+Mono:ital,wght@0,100;0,200;0,300;0,400;0,500;0,600;0,700;1,100;1,200;1,300;1,400;1,500;1,600;1,700&family=IBM+Plex+Sans:ital,wght@0,100..700;1,100..700&family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&family=JetBrains+Mono:ital,wght@0,100..800;1,100..800&family=Libre+Baskerville:ital,wght@0,400;0,700;1,400&family=Lora:ital,wght@0,400..700;1,400..700&family=Merriweather:ital,opsz,wght@0,18..144,300..900;1,18..144,300..900&family=Montserrat:ital,wght@0,100..900;1,100..900&family=Open+Sans:ital,wght@0,300..800;1,300..800&family=Outfit:wght@100..900&family=Oxanium:wght@200..800&family=Playfair+Display:ital,wght@0,400..900;1,400..900&family=Plus+Jakarta+Sans:ital,wght@0,200..800;1,200..800&family=Poppins:ital,wght@0,100;0,200;0,300;0,400;0,500;0,600;0,700;0,800;0,900;1,100;1,200;1,300;1,400;1,500;1,600;1,700;1,800;1,900&family=Roboto+Mono:ital,wght@0,100..700;1,100..700&family=Roboto:ital,wght@0,100..900;1,100..900&family=Source+Code+Pro:ital,wght@0,200..900;1,200..900&family=Source+Serif+4:ital,opsz,wght@0,8..60,200..900;1,8..60,200..900&family=Space+Grotesk:wght@300..700&family=Space+Mono:ital,wght@0,400;0,700;1,400;1,700&display=swap">
-    <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Architects+Daughter&family=DM+Sans:ital,opsz,wght@0,9..40,100..1000;1,9..40,100..1000&family=Fira+Code:wght@300..700&family=Geist+Mono:wght@100..900&family=Geist:wght@100..900&family=IBM+Plex+Mono:ital,wght@0,100;0,200;0,300;0,400;0,500;0,600;0,700;1,100;1,200;1,300;1,400;1,500;1,600;1,700&family=IBM+Plex+Sans:ital,wght@0,100..700;1,100..700&family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&family=JetBrains+Mono:ital,wght@0,100..800;1,100..800&family=Libre+Baskerville:ital,wght@0,400;0,700;1,400&family=Lora:ital,wght@0,400..700;1,400..700&family=Merriweather:ital,opsz,wght@0,18..144,300..900;1,18..144,300..900&family=Montserrat:ital,wght@0,100..900;1,100..900&family=Open+Sans:ital,wght@0,300..800;1,300..800&family=Outfit:wght@100..900&family=Oxanium:wght@200..800&family=Playfair+Display:ital,wght@0,400..900;1,400..900&family=Plus+Jakarta+Sans:ital,wght@0,200..800;1,200..800&family=Poppins:ital,wght@0,100;0,200;0,300;0,400;0,500;0,600;0,700;0,800;0,900;1,100;1,200;1,300;1,400;1,500;1,600;1,700;1,800;1,900&family=Roboto+Mono:ital,wght@0,100..700;1,100..700&family=Roboto:ital,wght@0,100..900;1,100..900&family=Source+Code+Pro:ital,wght@0,200..900;1,200..900&family=Source+Serif+4:ital,opsz,wght@0,8..60,200..900;1,8..60,200..900&family=Space+Grotesk:wght@300..700&family=Space+Mono:ital,wght@0,400;0,700;1,400;1,700&display=swap"></noscript>
-  </head>
-  <body style="height: 100%; margin: 0">
-    <div id="root" style="height: 100%"></div>
-    <script type="module" src="/src/main.tsx"></script>
-  </body>
+  <!-- File Queue -->
+  <div id="fileQueue" class="file-queue" style="display:none;">
+    <div class="queue-header">
+      <span id="queueCount">0 files</span>
+      <button id="btnClearAll" class="btn-clear">Clear All</button>
+    </div>
+    <div id="queueScroll" class="queue-scroll"></div>
+  </div>
+
+  <!-- Edit Card -->
+  <div id="editCard" class="edit-card" style="display:none;">
+    <div class="edit-header">
+      <h3 id="editFileName">File Name</h3>
+      <div class="edit-actions">
+        <button id="btnResetFile" class="btn btn-sm">↺ Reset</button>
+        <button id="btnApplyAndNext" class="btn btn-sm btn-primary">Apply & Next →</button>
+      </div>
+    </div>
+
+    <!-- Canvas area -->
+    <div class="canvas-container">
+      <canvas id="mainCanvas"></canvas>
+      <canvas id="cropCanvas"></canvas>
+      <div id="cropHint" class="crop-hint" style="display:none;">
+        Click and drag to select crop area
+      </div>
+      <div id="cropActions" class="crop-actions" style="display:none;">
+        <button id="btnApplyCrop" class="btn btn-primary">✓ Apply Crop</button>
+        <button id="btnCancelCrop" class="btn btn-secondary">✕ Cancel</button>
+      </div>
+    </div>
+
+    <!-- Tools -->
+    <div class="tools-section">
+      <div class="tabs">
+        <button class="tab-btn active" data-tab="transform">Transform</button>
+        <button class="tab-btn" data-tab="filters">Filters</button>
+        <button class="tab-btn" data-tab="enhance">Enhance</button>
+        <button class="tab-btn" data-tab="compress">Compress</button>
+      </div>
+
+      <!-- Transform Panel -->
+      <div id="transform" class="tab-panel active">
+        <div class="tool-group">
+          <button id="btnCrop" class="btn">✂️ Crop</button>
+          <button id="btnRotateCW" class="btn">↻ Rotate Right</button>
+          <button id="btnRotateCCW" class="btn">↺ Rotate Left</button>
+          <button id="btnFlipH" class="btn">↔️ Flip H</button>
+          <button id="btnFlipV" class="btn">↕️ Flip V</button>
+        </div>
+        <div class="tool-group">
+          <label>Resize:</label>
+          <input type="number" id="resizeW" placeholder="Width" min="10">
+          <input type="number" id="resizeH" placeholder="Height" min="10">
+          <label><input type="checkbox" id="lockAspect" checked> Lock aspect</label>
+          <button id="btnApplyResize" class="btn">Apply</button>
+        </div>
+      </div>
+
+      <!-- Filters Panel -->
+      <div id="filters" class="tab-panel">
+        <div id="filterPills" class="pills">
+          <button class="pill active" data-filter="none">None</button>
+          <button class="pill" data-filter="grayscale">Grayscale</button>
+          <button class="pill" data-filter="bw">B&W Scan</button>
+        </div>
+        <div class="slider-group">
+          <label>Brightness: <span id="valBrightness">100</span>%</label>
+          <input type="range" id="sliderBrightness" min="0" max="200" value="100">
+        </div>
+        <div class="slider-group">
+          <label>Contrast: <span id="valContrast">100</span>%</label>
+          <input type="range" id="sliderContrast" min="0" max="300" value="100">
+        </div>
+        <div class="slider-group">
+          <label>Sharpen: <span id="valSharpen">0</span></label>
+          <input type="range" id="sliderSharpen" min="0" max="10" value="0">
+        </div>
+      </div>
+
+      <!-- Enhance Panel -->
+      <div id="enhance" class="tab-panel">
+        <div id="enhancePills" class="pills">
+          <button class="pill active" data-enhance="1">Original</button>
+          <button class="pill" data-enhance="1.5">1.5x</button>
+          <button class="pill" data-enhance="2">2x HD</button>
+          <button class="pill" data-enhance="4">4x 4K</button>
+        </div>
+        <p id="enhanceNote" class="note">Upscaling may take time for large images</p>
+      </div>
+
+      <!-- Compress Panel -->
+      <div id="compress" class="tab-panel">
+        <div class="slider-group">
+          <label>Quality: <span id="valQuality">90</span>%</label>
+          <input type="range" id="sliderQuality" min="10" max="100" value="90">
+        </div>
+        <p id="compressNote" class="note">Lower quality = smaller file size</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Export Card -->
+  <div id="exportCard" class="export-card" style="display:none;">
+    <h3>Export</h3>
+    
+    <div id="exportPreviewWrap" class="preview-wrap" style="display:none;">
+      <canvas id="exportPreview"></canvas>
+    </div>
+
+    <div id="formatPills" class="pills">
+      <button class="pill active" data-format="pdf">PDF</button>
+      <button class="pill" data-format="png">PNG</button>
+      <button class="pill" data-format="jpg">JPG</button>
+      <button class="pill" data-format="webp">WEBP</button>
+    </div>
+
+    <div class="export-actions">
+      <button id="btnDownloadSingle" class="btn btn-primary">⬇️ Download Current</button>
+      <button id="btnBatchZip" class="btn btn-secondary">📦 Batch ZIP</button>
+      <button id="btnBatchPDF" class="btn btn-secondary">📄 Multi-page PDF</button>
+    </div>
+    <p id="batchNote" class="note"></p>
+
+    <!-- OCR Section -->
+    <div class="ocr-section">
+      <button id="btnOCR" class="btn btn-secondary">🔍 Extract Text (OCR)</button>
+      <div id="ocrSection" style="display:none;">
+        <div id="ocrProgressWrap" class="progress-wrap" style="display:none;">
+          <div class="progress-bar">
+            <div id="ocrBarFill" class="progress-fill"></div>
+          </div>
+          <p id="ocrStatus">Initializing...</p>
+        </div>
+        <textarea id="ocrOutput" placeholder="Extracted text will appear here..." readonly></textarea>
+        <button id="btnCopyText" class="btn btn-sm">📋 Copy Text</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast notification -->
+  <div id="toast" class="toast"></div>
+
+  <!-- Loading overlay -->
+  <div id="overlay" class="overlay">
+    <div class="spinner"></div>
+    <p id="overlayMsg">Processing...</p>
+  </div>
+
+  <!-- Main Script -->
+  <script src="script.js"></script>
+</body>
 </html>
