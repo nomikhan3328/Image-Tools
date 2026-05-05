@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DocScan Pro</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="./style.css" />
+
+    <!-- PDF.js — reads existing PDF files and renders pages to canvas -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+
+    <!-- jsPDF — creates new PDF files from images in the browser -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+    <!-- JSZip — packs multiple files into a single downloadable ZIP -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+
+    <!-- Tesseract.js — in-browser OCR (WebAssembly port of Tesseract C++) -->
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  </head>
+  <body>
+
+    <!-- ============================================================
+         HEADER
+    ============================================================ -->
+    <header class="app-header">
+      <div class="header-inner">
+        <div class="logo">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <rect x="5" y="2" width="14" height="20" rx="2"/>
+            <path d="M9 7h6M9 11h6M9 15h4"/>
+          </svg>
+          DocScan Pro
+        </div>
+        <span class="tagline">Scan · Convert · Enhance · Export</span>
+      </div>
+    </header>
+
+    <main class="app-main">
+
+      <!-- ============================================================
+           UPLOAD CARD
+      ============================================================ -->
+      <section class="card" id="uploadCard">
+        <div class="card-header">
+          <h2 class="step-title"><span class="badge">1</span> Upload Files</h2>
+          <button class="btn btn-ghost btn-sm" id="btnClearAll" style="display:none">Clear All</button>
+        </div>
+
+        <!-- Drag-and-drop zone -->
+        <div class="upload-zone" id="uploadZone">
+          <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="17 8 12 3 7 8"/>
+            <line x1="12" y1="3" x2="12" y2="15"/>
+          </svg>
+          <p>Drag &amp; drop files here</p>
+          <span>Images (JPG, PNG, WEBP) or PDF files — multiple allowed</span>
+        </div>
+
+        <div class="btn-row">
+          <!-- accept="image/*,.pdf" allows both images and PDFs; multiple allows batch -->
+          <input type="file" id="fileInput" accept="image/*,.pdf" multiple hidden />
+          <button class="btn btn-primary" id="btnUpload">📂 Upload Files</button>
+          <button class="btn btn-secondary" id="btnCamera">📷 Camera</button>
+        </div>
+
+        <!-- Camera viewfinder -->
+        <div class="camera-container" id="cameraContainer" style="display:none">
+          <video id="cameraVideo" autoplay playsinline muted></video>
+          <div class="btn-row" style="margin-top:10px">
+            <button class="btn btn-primary" id="btnCapture">📸 Capture</button>
+            <button class="btn btn-ghost" id="btnCameraClose">✕ Cancel</button>
+          </div>
+        </div>
+
+        <!-- File queue — thumbnails of all loaded files -->
+        <div class="file-queue" id="fileQueue" style="display:none">
+          <div class="queue-header">
+            <span id="queueCount">0 files</span>
+            <span class="queue-hint">Click a thumbnail to edit</span>
+          </div>
+          <div class="queue-scroll" id="queueScroll">
+            <!-- File thumbnail cards injected here by JS -->
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================================================
+           EDITOR CARD (shown when a file is selected)
+      ============================================================ -->
+      <section class="card" id="editCard" style="display:none">
+        <div class="card-header">
+          <h2 class="step-title"><span class="badge">2</span> Edit: <span id="editFileName" class="edit-filename"></span></h2>
+          <button class="btn btn-ghost btn-sm" id="btnResetFile">↩ Reset</button>
+        </div>
+
+        <!-- Canvas stack: mainCanvas draws the image; cropCanvas is the crop overlay -->
+        <div class="canvas-wrapper" id="canvasWrapper">
+          <canvas id="mainCanvas"></canvas>
+          <canvas id="cropCanvas"></canvas>
+        </div>
+
+        <!-- Crop hint + apply/cancel (shown only in crop mode) -->
+        <div class="hint-bar" id="cropHint" style="display:none">
+          ✂️ Drag on the image to select crop region.
+        </div>
+        <div class="btn-row" id="cropActions" style="display:none">
+          <button class="btn btn-primary" id="btnApplyCrop">Apply Crop</button>
+          <button class="btn btn-ghost" id="btnCancelCrop">Cancel</button>
+        </div>
+
+        <!-- Tool tabs -->
+        <div class="tool-tabs">
+          <button class="tab-btn active" data-tab="transform">Transform</button>
+          <button class="tab-btn" data-tab="filters">Filters</button>
+          <button class="tab-btn" data-tab="enhance">Enhance</button>
+          <button class="tab-btn" data-tab="compress">Compress</button>
+        </div>
+
+        <!-- Tab: Transform -->
+        <div class="tab-panel active" id="tab-transform">
+
+          <!-- ── Crop / Rotate / Flip ───────────────────────────── -->
+          <div class="btn-row wrap">
+            <button class="btn btn-secondary" id="btnCrop">✂️ Crop</button>
+            <button class="btn btn-secondary" id="btnRotateCW">🔄 Rotate CW</button>
+            <button class="btn btn-secondary" id="btnRotateCCW">🔃 Rotate CCW</button>
+            <button class="btn btn-secondary" id="btnFlipH">↔ Flip H</button>
+            <button class="btn btn-secondary" id="btnFlipV">↕ Flip V</button>
+          </div>
+
+          <!-- ── Image Resizer ──────────────────────────────────── -->
+          <div class="resizer-box">
+            <div class="resizer-header">
+              <span class="resizer-title">📏 Image Resizer</span>
+              <!-- Source dimensions shown here -->
+              <span class="src-dims" id="srcDims"></span>
+            </div>
+
+            <!-- Scale slider: 10% – 300% -->
+            <div class="slider-row" style="margin-bottom:10px">
+              <label for="sliderScale">⚖ Scale</label>
+              <input type="range" id="sliderScale" min="10" max="300" value="100" step="1" />
+              <span class="slider-val" id="valScale">100%</span>
+            </div>
+
+            <!-- Manual W × H inputs -->
+            <div class="resize-inputs-row">
+              <div class="dim-group">
+                <label class="dim-label" for="resizeW">Width</label>
+                <div class="dim-input-wrap">
+                  <input type="number" id="resizeW" class="num-input" placeholder="px" min="1" max="16000" />
+                  <span class="dim-unit">px</span>
+                </div>
+              </div>
+              <div class="dim-link" id="dimLink">
+                <input type="checkbox" id="lockAspect" checked hidden />
+                <button class="link-btn" id="btnLockToggle" title="Toggle aspect ratio lock">🔗</button>
+              </div>
+              <div class="dim-group">
+                <label class="dim-label" for="resizeH">Height</label>
+                <div class="dim-input-wrap">
+                  <input type="number" id="resizeH" class="num-input" placeholder="px" min="1" max="16000" />
+                  <span class="dim-unit">px</span>
+                </div>
+              </div>
+              <button class="btn btn-primary btn-sm" id="btnApplyResize">Apply</button>
+            </div>
+
+            <!-- Live output dimension info -->
+            <p class="resize-info" id="resizeInfo"></p>
+
+            <!-- Resolution presets -->
+            <div class="preset-label">Quick Presets</div>
+            <div class="preset-grid" id="presetGrid">
+              <button class="preset-btn" data-w="640"  data-h="480">640×480<span>VGA</span></button>
+              <button class="preset-btn" data-w="800"  data-h="600">800×600<span>SVGA</span></button>
+              <button class="preset-btn" data-w="1280" data-h="720">1280×720<span>HD</span></button>
+              <button class="preset-btn" data-w="1920" data-h="1080">1920×1080<span>Full HD</span></button>
+              <button class="preset-btn" data-w="2560" data-h="1440">2560×1440<span>2K</span></button>
+              <button class="preset-btn" data-w="3840" data-h="2160">3840×2160<span>4K</span></button>
+              <button class="preset-btn" data-w="800"  data-h="800">800×800<span>Square</span></button>
+              <button class="preset-btn" data-w="1080" data-h="1080">1080×1080<span>Instagram</span></button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab: Filters -->
+        <div class="tab-panel" id="tab-filters">
+          <!-- Filter mode picker -->
+          <div class="filter-pills" id="filterPills">
+            <button class="pill active" data-filter="none">Original</button>
+            <button class="pill" data-filter="grayscale">Grayscale</button>
+            <button class="pill" data-filter="bw">B&amp;W Scan</button>
+          </div>
+          <!-- Brightness / Contrast sliders -->
+          <div class="adjustments">
+            <div class="slider-row">
+              <label for="sliderBrightness">☀️ Brightness</label>
+              <input type="range" id="sliderBrightness" min="0" max="200" value="100" />
+              <span class="slider-val" id="valBrightness">100%</span>
+            </div>
+            <div class="slider-row">
+              <label for="sliderContrast">◑ Contrast</label>
+              <input type="range" id="sliderContrast" min="0" max="300" value="100" />
+              <span class="slider-val" id="valContrast">100%</span>
+            </div>
+            <div class="slider-row">
+              <label for="sliderSharpen">🔍 Sharpen</label>
+              <input type="range" id="sliderSharpen" min="0" max="10" value="0" step="1" />
+              <span class="slider-val" id="valSharpen">0</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab: Enhance (HD/4K upscaling) -->
+        <div class="tab-panel" id="tab-enhance">
+          <p class="tab-desc">Upscale using multi-step canvas interpolation for maximum sharpness.</p>
+
+          <div class="enhance-pills" id="enhancePills">
+            <button class="pill active" data-enhance="1">Normal</button>
+            <button class="pill" data-enhance="1.5">HD&nbsp;1.5×</button>
+            <button class="pill" data-enhance="2">Full HD&nbsp;2×</button>
+            <button class="pill" data-enhance="4">4K&nbsp;4×</button>
+          </div>
+
+          <!-- Live output summary card -->
+          <div class="enhance-card" id="enhanceCard">
+            <div class="enhance-row">
+              <div class="enhance-col">
+                <span class="enhance-label">Input</span>
+                <span class="enhance-val" id="enhanceIn">—</span>
+              </div>
+              <div class="enhance-arrow">→</div>
+              <div class="enhance-col">
+                <span class="enhance-label">Output</span>
+                <span class="enhance-val" id="enhanceOut">—</span>
+              </div>
+              <div class="enhance-col">
+                <span class="enhance-label">Scale</span>
+                <span class="enhance-val" id="enhanceScale">1×</span>
+              </div>
+            </div>
+            <p class="enhance-tip" id="enhanceTip"></p>
+          </div>
+        </div>
+
+        <!-- Tab: Compress -->
+        <div class="tab-panel" id="tab-compress">
+          <p class="tab-desc">Controls JPEG/WEBP output quality. Lower = smaller file, slightly softer image.</p>
+
+          <div class="slider-row" style="margin-bottom:12px">
+            <label for="sliderQuality">📦 Quality</label>
+            <input type="range" id="sliderQuality" min="1" max="100" value="90" />
+            <span class="slider-val" id="valQuality">90%</span>
+          </div>
+
+          <!-- Estimated size bar -->
+          <div class="compress-meter">
+            <div class="compress-bar-track">
+              <div class="compress-bar-fill" id="compressBarFill"></div>
+            </div>
+            <div class="compress-labels">
+              <span>Smallest</span>
+              <span>Balanced</span>
+              <span>Best quality</span>
+            </div>
+          </div>
+
+          <!-- Size estimate -->
+          <div class="size-estimate" id="sizeEstimate">
+            <div class="size-row">
+              <span>Estimated file size (JPG)</span>
+              <span id="sizeEstVal">—</span>
+            </div>
+            <div class="size-row">
+              <span>Original (PNG lossless)</span>
+              <span id="sizeOrigVal">—</span>
+            </div>
+          </div>
+          <p class="compress-note" id="compressNote">High quality, moderate compression.</p>
+        </div>
+
+        <!-- Apply & Navigation -->
+        <div class="btn-row" style="margin-top:14px">
+          <button class="btn btn-primary full-width" id="btnApplyAndNext">Save &amp; Go to Export →</button>
+        </div>
+      </section>
+
+      <!-- ============================================================
+           EXPORT CARD (shown once files are loaded)
+      ============================================================ -->
+      <section class="card" id="exportCard" style="display:none">
+        <div class="card-header">
+          <h2 class="step-title"><span class="badge">3</span> Export</h2>
+        </div>
+
+        <!-- Single file preview -->
+        <div class="export-preview-wrap" id="exportPreviewWrap" style="display:none">
+          <img id="exportPreview" alt="Preview" />
+        </div>
+
+        <!-- Output format selector -->
+        <div class="format-section">
+          <label class="section-label">Output Format</label>
+          <div class="format-pills" id="formatPills">
+            <button class="pill active" data-fmt="pdf">PDF</button>
+            <button class="pill" data-fmt="png">PNG</button>
+            <button class="pill" data-fmt="jpg">JPG</button>
+            <button class="pill" data-fmt="webp">WEBP</button>
+          </div>
+        </div>
+
+        <!-- PDF-to-images option (shown when input has PDFs) -->
+        <div class="pdf-option" id="pdfToImgOption" style="display:none">
+          <label class="section-label">PDF Pages → Images</label>
+          <div class="format-pills">
+            <button class="pill active" data-pdfimg="png" id="pdfImgFmt">PNG per page</button>
+          </div>
+        </div>
+
+        <!-- Single file export -->
+        <div class="export-group">
+          <label class="section-label">Single File (currently selected)</label>
+          <div class="btn-row wrap">
+            <button class="btn btn-primary" id="btnDownloadSingle">⬇ Download</button>
+            <button class="btn btn-accent" id="btnOCR">🔍 Extract Text (OCR)</button>
+          </div>
+        </div>
+
+        <!-- Batch export -->
+        <div class="export-group">
+          <label class="section-label">Batch Export (all files)</label>
+          <div class="btn-row wrap">
+            <button class="btn btn-secondary" id="btnBatchZip">📦 Download ZIP</button>
+            <button class="btn btn-secondary" id="btnBatchPDF">📄 Combined PDF</button>
+          </div>
+          <p class="batch-note" id="batchNote">All files will be processed with their individual settings.</p>
+        </div>
+
+        <!-- OCR output -->
+        <div class="ocr-section" id="ocrSection" style="display:none">
+          <div class="ocr-header">
+            <h3>Extracted Text</h3>
+            <button class="btn btn-ghost btn-sm" id="btnCopyText">📋 Copy</button>
+          </div>
+          <div class="ocr-progress-wrap" id="ocrProgressWrap" style="display:none">
+            <div class="ocr-bar-track"><div class="ocr-bar-fill" id="ocrBarFill"></div></div>
+            <p class="ocr-status" id="ocrStatus">Initializing…</p>
+          </div>
+          <textarea id="ocrOutput" readonly placeholder="Extracted text will appear here…"></textarea>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Toast -->
+    <div class="toast" id="toast" aria-live="polite"></div>
+
+    <!-- Processing overlay (shown during heavy operations) -->
+    <div class="overlay" id="overlay" style="display:none">
+      <div class="overlay-box">
+        <div class="spinner"></div>
+        <p id="overlayMsg">Processing…</p>
+      </div>
+    </div>
+
+    <script src="./script.js"></script>
+  </body>
+</html>
